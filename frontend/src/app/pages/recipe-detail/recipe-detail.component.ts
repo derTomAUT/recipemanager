@@ -2,7 +2,7 @@ import { Component, HostListener, OnDestroy, OnInit, ChangeDetectorRef } from '@
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { RecipeService } from '../../services/recipe.service';
-import { RecipeDetail } from '../../models/recipe.model';
+import { CookEvent, RecipeDetail } from '../../models/recipe.model';
 
 @Component({
   selector: 'app-recipe-detail',
@@ -37,7 +37,10 @@ import { RecipeDetail } from '../../models/recipe.model';
             <span *ngIf="recipe.prepMinutes"><strong>Prep:</strong> {{ recipe.prepMinutes }} min</span>
             <span *ngIf="recipe.cookMinutes"><strong>Cook:</strong> {{ recipe.cookMinutes }} min</span>
             <span *ngIf="recipe.servings"><strong>Servings:</strong> {{ recipe.servings }}</span>
-            <span *ngIf="recipe.cookCount"><strong>Cooked:</strong> {{ recipe.cookCount }}x</span>
+            <button *ngIf="recipe.cookCount" class="cook-count-btn" (click)="openCookHistory()">
+              <strong>Cooked:</strong> {{ recipe.cookCount }}x
+              <span class="history-icon" aria-label="View cook history">&#9432;</span>
+            </button>
           </div>
           <div class="tags-row" *ngIf="recipe.tags.length || isMobileView">
             <div class="tags" *ngIf="recipe.tags.length">
@@ -120,6 +123,30 @@ import { RecipeDetail } from '../../models/recipe.model';
       <a routerLink="/recipes" class="back-link">Back to Recipes</a>
     </div>
 
+    <!-- Cook History Modal -->
+    <div *ngIf="showHistoryModal" class="modal-overlay" (click)="closeCookHistory()">
+      <div class="modal" (click)="$event.stopPropagation()">
+        <div class="modal-header">
+          <h2>Cook History</h2>
+          <button class="modal-close" (click)="closeCookHistory()" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div *ngIf="historyLoading" class="history-loading">Loading...</div>
+          <div *ngIf="historyError" class="history-error">{{ historyError }}</div>
+          <div *ngIf="!historyLoading && cookHistory.length === 0 && !historyError" class="history-empty">
+            No cook history yet.
+          </div>
+          <ul *ngIf="cookHistory.length > 0" class="history-list">
+            <li *ngFor="let event of cookHistory" class="history-item">
+              <span class="history-date">{{ formatCookDate(event.cookedAt) }}</span>
+              <span class="history-user">{{ event.userName }}</span>
+              <span *ngIf="event.servings" class="history-servings">{{ event.servings }} servings</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
     <div *ngIf="loading" class="loading">Loading recipe...</div>
     <div *ngIf="error" class="error">{{ error }}</div>
     <div *ngIf="!recipe && !loading && !error" class="not-found">
@@ -172,6 +199,24 @@ import { RecipeDetail } from '../../models/recipe.model';
     .success { color: var(--text); margin: 0.5rem 0 1rem; padding: 0.8rem 1rem; background: color-mix(in srgb, var(--secondary) 22%, var(--surface)); border-radius: var(--radius-sm); }
     .not-found { text-align: center; padding: 2rem; color: var(--muted); }
     .not-found a { color: var(--primary); }
+    .cook-count-btn { background: none; border: none; padding: 0; cursor: pointer; font-size: inherit; color: var(--muted); display: inline-flex; align-items: center; gap: 0.25rem; font-family: inherit; }
+    .cook-count-btn:hover { color: var(--primary); }
+    .history-icon { font-size: 1rem; color: var(--primary); opacity: 0.7; }
+    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 1rem; }
+    .modal { background: var(--bg); border-radius: 12px; width: 100%; max-width: 480px; max-height: 80vh; display: flex; flex-direction: column; box-shadow: 0 8px 32px rgba(0,0,0,0.2); }
+    .modal-header { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.25rem; border-bottom: 1px solid rgba(0,0,0,0.1); }
+    .modal-header h2 { margin: 0; font-size: 1.2rem; }
+    .modal-close { background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--muted); line-height: 1; padding: 0 0.25rem; }
+    .modal-close:hover { color: var(--text); }
+    .modal-body { overflow-y: auto; padding: 1rem 1.25rem; }
+    .history-loading, .history-error, .history-empty { text-align: center; color: var(--muted); padding: 1rem 0; }
+    .history-error { color: #d23f3f; }
+    .history-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0; }
+    .history-item { display: flex; align-items: center; gap: 0.75rem; padding: 0.65rem 0; border-bottom: 1px solid rgba(0,0,0,0.07); font-size: 0.9rem; }
+    .history-item:last-child { border-bottom: none; }
+    .history-date { flex: 1; color: var(--text); }
+    .history-user { color: var(--muted); font-size: 0.85rem; }
+    .history-servings { color: var(--muted); font-size: 0.85rem; background: var(--surface-2); padding: 0.15rem 0.45rem; border-radius: 999px; }
     @media (max-width: 900px) {
       .steps-layout { grid-template-columns: 1fr; }
       .nutrition-grid { grid-template-columns: 1fr; }
@@ -199,6 +244,10 @@ export class RecipeDetailComponent implements OnInit, OnDestroy {
   isMobileView = false;
   wakeLockSupported = false;
   private wakeLockSentinel: any = null;
+  showHistoryModal = false;
+  historyLoading = false;
+  historyError = '';
+  cookHistory: CookEvent[] = [];
 
   constructor(
     private route: ActivatedRoute,
@@ -271,15 +320,51 @@ export class RecipeDetailComponent implements OnInit, OnDestroy {
     this.marking = true;
     this.successMessage = '';
     this.recipeService.markCooked(this.recipe.id).subscribe({
-      next: () => {
+      next: (event) => {
         this.marking = false;
         this.recipe!.cookCount++;
         this.successMessage = 'Recipe marked as cooked.';
+        if (this.cookHistory.length > 0) {
+          this.cookHistory.unshift(event);
+        }
       },
       error: () => {
         this.marking = false;
         this.error = 'Failed to mark as cooked';
       }
+    });
+  }
+
+  openCookHistory() {
+    if (!this.recipe) return;
+    this.showHistoryModal = true;
+    this.historyLoading = true;
+    this.historyError = '';
+    this.cookHistory = [];
+    this.recipeService.getRecipeCookHistory(this.recipe.id).subscribe({
+      next: (events) => {
+        this.cookHistory = events;
+        this.historyLoading = false;
+      },
+      error: () => {
+        this.historyError = 'Failed to load cook history';
+        this.historyLoading = false;
+      }
+    });
+  }
+
+  closeCookHistory() {
+    this.showHistoryModal = false;
+  }
+
+  formatCookDate(dateStr: string): string {
+    const date = new Date(dateStr);
+    return date.toLocaleString([], {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
     });
   }
 
