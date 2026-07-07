@@ -75,6 +75,9 @@ export class AuthService {
     const expMs = this.getTokenExpiry(token);
     if (!expMs) return of(null);
     const now = Date.now();
+    // An already-expired token can't authenticate a refresh call (it won't be sent
+    // as a Bearer header), so attempting one would only fail with a doomed round trip.
+    if (expMs <= now) return of(null);
     if (expMs - now > bufferSeconds * 1000) return of(null);
     if (!this.refreshInFlight) {
       this.refreshInFlight = this.refreshToken().pipe(

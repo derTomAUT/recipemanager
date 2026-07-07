@@ -59,4 +59,14 @@ describe('AuthService refreshTokenIfNeeded', () => {
       done();
     });
   });
+
+  it('skips refresh when token is already expired', done => {
+    const token = createToken(-60);
+    localStorage.setItem('auth_token', token);
+
+    service.refreshTokenIfNeeded(300).subscribe(res => {
+      expect(res).toBeNull();
+      done();
+    });
+  });
 });

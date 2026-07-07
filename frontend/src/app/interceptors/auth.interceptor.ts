@@ -9,6 +9,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const router = inject(Router);
   const token = authService.getToken();
   const isRefreshCall = req.url.includes('/auth/refresh');
+  const isGoogleLoginCall = req.url.includes('/auth/google');
 
   const proceed = () => {
     const currentToken = authService.getToken();
@@ -20,7 +21,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     return next(req);
   };
 
-  const request$ = isRefreshCall
+  const request$ = isRefreshCall || isGoogleLoginCall
     ? proceed()
     : authService.refreshTokenIfNeeded(300).pipe(switchMap(() => proceed()));
 
