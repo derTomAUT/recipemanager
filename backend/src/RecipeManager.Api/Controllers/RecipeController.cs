@@ -536,6 +536,70 @@ public class RecipeController : ControllerBase
         }
     }
 
+    [HttpPost("import/html")]
+    public async Task<ActionResult<RecipeDraftDto>> ImportFromHtml(
+        [FromBody] ImportRecipeHtmlRequest request,
+        [FromServices] RecipeImportService importService)
+    {
+        const int maxHtmlLength = 5_000_000;
+
+        if (string.IsNullOrWhiteSpace(request.Html))
+        {
+            return BadRequest("HTML is required");
+        }
+
+        if (request.Html.Length > maxHtmlLength)
+        {
+            return BadRequest("HTML is too large");
+        }
+
+        var sourceUrl = request.Url?.Trim();
+        if (!string.IsNullOrEmpty(sourceUrl) &&
+            (!Uri.TryCreate(sourceUrl, UriKind.Absolute, out var uri) ||
+             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)))
+        {
+            return BadRequest("Invalid URL");
+        }
+
+        var userId = GetUserId();
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        var membership = await GetUserHouseholdAsync(userId.Value);
+        if (membership == null)
+        {
+            return BadRequest("User does not belong to a household");
+        }
+
+        try
+        {
+            var household = await _db.Households.FindAsync(membership.Value.householdId);
+            if (household == null)
+            {
+                return NotFound();
+            }
+
+            var draft = await importService.ExtractDraftFromHtmlAsync(
+                request.Html,
+                sourceUrl ?? string.Empty,
+                household,
+                userId.Value);
+            return Ok(draft);
+        }
+        catch (AiKeyDecryptionException ex)
+        {
+            _logger.LogWarning(ex, "Recipe HTML import AI key decryption failed");
+            return BadRequest("Stored AI API key can no longer be decrypted. Please open Household Settings and save your API key again.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to import recipe from pasted HTML");
+            return StatusCode(502, "Failed to import recipe from the provided HTML.");
+        }
+    }
+
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<RecipeDetailDto>> UpdateRecipe(Guid id, [FromBody] UpdateRecipeRequest request)
     {

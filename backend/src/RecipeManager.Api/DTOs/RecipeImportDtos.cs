@@ -2,6 +2,8 @@ namespace RecipeManager.Api.DTOs;
 
 public record ImportRecipeUrlRequest(string Url);
 
+public record ImportRecipeHtmlRequest(string Html, string? Url);
+
 public record ImportedImageDto(
     string Url,
     bool IsTitleImage,

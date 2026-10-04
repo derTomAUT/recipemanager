@@ -14,6 +14,10 @@ export class RecipeImportService {
     return this.http.post<RecipeDraft>(this.apiUrl, { url });
   }
 
+  importFromHtml(html: string, url?: string): Observable<RecipeDraft> {
+    return this.http.post<RecipeDraft>(`${environment.apiUrl}/recipes/import/html`, { html, url: url || null });
+  }
+
   cleanupTempImages(tempUrls: string[]): Observable<void> {
     return this.http.post<void>(`${environment.apiUrl}/import/cleanup`, { tempUrls });
   }

@@ -84,9 +84,22 @@ import { getHttpErrorMessage } from '../../utils/http-error.utils';
             (keyup.enter)="importFromUrl()"
           />
           <div *ngIf="importError" class="modal-error">{{ importError }}</div>
+          <div *ngIf="!showHtmlFallback" class="fallback-hint">
+            Site blocks the import?
+            <button type="button" class="link-btn" (click)="showHtmlFallback = true">Paste the page HTML instead</button>
+          </div>
+          <div *ngIf="showHtmlFallback" class="fallback-panel">
+            <p class="modal-subtitle">Open the recipe in your browser, view the page source (Ctrl+U), select all, copy, and paste it below. The URL above is kept as the source link.</p>
+            <textarea
+              [(ngModel)]="importHtml"
+              [disabled]="importing"
+              rows="6"
+              placeholder="Paste page HTML here"
+            ></textarea>
+          </div>
           <div class="modal-actions">
             <button class="btn btn-secondary" type="button" (click)="closeImportModal()" [disabled]="importing">Cancel</button>
-            <button class="btn btn-primary" type="button" (click)="importFromUrl()" [disabled]="importing">
+            <button class="btn btn-primary" type="button" (click)="showHtmlFallback ? importFromHtml() : importFromUrl()" [disabled]="importing">
               <span *ngIf="importing" class="spinner" aria-hidden="true"></span>
               {{ importing ? 'Importing...' : 'Import' }}
             </button>
@@ -130,6 +143,10 @@ import { getHttpErrorMessage } from '../../utils/http-error.utils';
     .import-modal h3 { margin: 0 0 0.5rem; }
     .modal-subtitle { margin: 0 0 0.9rem; color: var(--muted); font-size: 0.95rem; }
     .import-modal input { width: 100%; min-height: 44px; padding: 0.5rem; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); }
+    .import-modal textarea { width: 100%; box-sizing: border-box; padding: 0.5rem; font-family: monospace; font-size: 0.8rem; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); }
+    .fallback-hint { margin-top: 0.65rem; font-size: 0.9rem; color: var(--muted); }
+    .fallback-panel { margin-top: 0.75rem; }
+    .link-btn { background: none; border: none; padding: 0; color: var(--primary); text-decoration: underline; cursor: pointer; font: inherit; }
     .modal-actions { margin-top: 1rem; display: flex; justify-content: flex-end; gap: 0.6rem; }
     .modal-error { margin-top: 0.65rem; background: color-mix(in srgb, var(--primary) 20%, var(--surface)); color: var(--text); border-radius: var(--radius-sm); padding: 0.55rem 0.7rem; font-size: 0.9rem; }
     @keyframes spin { to { transform: rotate(360deg); } }
@@ -141,6 +158,8 @@ export class RecipeListComponent implements OnInit {
   loading = false;
   error = '';
   importUrl = '';
+  importHtml = '';
+  showHtmlFallback = false;
   importing = false;
   importError = '';
   showImportModal = false;
@@ -220,6 +239,34 @@ export class RecipeListComponent implements OnInit {
     if (this.importing) return;
     this.showImportModal = false;
     this.importError = '';
+    this.showHtmlFallback = false;
+    this.importHtml = '';
+  }
+
+  importFromHtml() {
+    const html = this.importHtml.trim();
+    if (!html) {
+      this.importError = 'Please paste the page HTML.';
+      return;
+    }
+
+    this.importing = true;
+    this.importError = '';
+    this.recipeImportService.importFromHtml(html, this.importUrl.trim()).subscribe({
+      next: (draft) => {
+        this.recipeDraftService.setDraft(draft);
+        this.importing = false;
+        this.showImportModal = false;
+        this.showHtmlFallback = false;
+        this.importUrl = '';
+        this.importHtml = '';
+        this.router.navigate(['/recipes/new']);
+      },
+      error: (error) => {
+        this.importError = getHttpErrorMessage(error, 'Failed to import recipe from HTML.');
+        this.importing = false;
+      }
+    });
   }
 
   goToPage(page: number) {
