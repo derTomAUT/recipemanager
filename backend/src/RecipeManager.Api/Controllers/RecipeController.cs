@@ -647,7 +647,8 @@ public class RecipeController : ControllerBase
             for (int i = 0; i < request.Ingredients.Count; i++)
             {
                 var ing = request.Ingredients[i];
-                recipe.Ingredients.Add(new RecipeIngredient
+                // Add via the DbSet: children with a preset key found through a tracked parent are treated as existing.
+                _db.RecipeIngredients.Add(new RecipeIngredient
                 {
                     Id = Guid.NewGuid(),
                     RecipeId = recipe.Id,
@@ -669,7 +670,7 @@ public class RecipeController : ControllerBase
             for (int i = 0; i < request.Steps.Count; i++)
             {
                 var step = request.Steps[i];
-                recipe.Steps.Add(new RecipeStep
+                _db.RecipeSteps.Add(new RecipeStep
                 {
                     Id = Guid.NewGuid(),
                     RecipeId = recipe.Id,
@@ -688,7 +689,7 @@ public class RecipeController : ControllerBase
         {
             foreach (var tag in request.Tags.Distinct())
             {
-                recipe.Tags.Add(new RecipeTag
+                _db.RecipeTags.Add(new RecipeTag
                 {
                     Id = Guid.NewGuid(),
                     RecipeId = recipe.Id,
