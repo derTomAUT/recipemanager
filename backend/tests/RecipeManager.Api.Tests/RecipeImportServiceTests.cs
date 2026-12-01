@@ -42,6 +42,23 @@ public class RecipeImportServiceTests
     }
 
     [Fact]
+    public async Task ExtractDraftFromHtml_WithoutSourceUrl_LeavesSourceUrlNull()
+    {
+        var html = @"
+<html><head>
+<script type=""application/ld+json"">
+{""@context"":""https://schema.org"",""@type"":""Recipe"",""name"":""Test Cake"",""recipeIngredient"":[""1 cup flour""],""recipeInstructions"":[""Mix""]}
+</script>
+</head><body></body></html>";
+
+        var service = CreateService();
+        var draft = await service.ExtractDraftFromHtmlAsync(html, string.Empty, new Household());
+
+        Assert.Equal("Test Cake", draft.Title);
+        Assert.Null(draft.SourceUrl);
+    }
+
+    [Fact]
     public async Task ExtractDraftFromHtml_IncludesSourceUrl()
     {
         var html = @"

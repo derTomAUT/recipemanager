@@ -125,7 +125,7 @@ public class RecipeImportService
             };
         }
 
-        draft = draft with { SourceUrl = url };
+        draft = draft with { SourceUrl = string.IsNullOrWhiteSpace(url) ? null : url };
 
         if (HasAiSettings(household))
         {
