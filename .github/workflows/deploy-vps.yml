@@ -73,7 +73,6 @@ jobs:
             echo "APP_PORT=${APP_PORT:-8081}"
             docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
             ss -ltnp | grep -E ":(${APP_PORT:-8081}|80|443)\\s" || true
-            docker compose -f infra/docker-compose.prod.yml --env-file infra/.env config
 
             docker compose -f infra/docker-compose.prod.yml --env-file infra/.env up -d --build
             docker image prune -f
