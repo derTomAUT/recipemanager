@@ -8,9 +8,7 @@ using RecipeManager.Api.DTOs;
 using RecipeManager.Api.Infrastructure.Storage;
 using RecipeManager.Api.Models;
 using RecipeManager.Api.Services;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp.Processing;
+using SkiaSharp;
 
 namespace RecipeManager.Api.Controllers;
 
@@ -375,15 +373,15 @@ public class PaperCardImportController : ControllerBase
         }
     }
 
-    private static async Task<Image> LoadImageAsync(IFormFile file, CancellationToken cancellationToken)
+    private static async Task<SKBitmap> LoadImageAsync(IFormFile file, CancellationToken cancellationToken)
     {
         await using var stream = file.OpenReadStream();
-        return await Image.LoadAsync(stream, cancellationToken);
+        return await ImageProcessing.DecodeAsync(stream, cancellationToken);
     }
 
     private async Task<string> UploadCroppedImageAsync(
         Guid draftId,
-        Image sourceImage,
+        SKBitmap sourceImage,
         ImageRegionDto region,
         string side,
         int index,
@@ -395,11 +393,7 @@ public class PaperCardImportController : ControllerBase
             return string.Empty;
         }
 
-        using var working = sourceImage.CloneAs<Rgba32>();
-        if (normalized.RotationDegrees != 0)
-        {
-            working.Mutate(ctx => ctx.Rotate(normalized.RotationDegrees));
-        }
+        using var working = ImageProcessing.Rotate(sourceImage, normalized.RotationDegrees);
 
         var rect = ToPixelRectangle(working.Width, working.Height, normalized);
         if (rect.Width <= 1 || rect.Height <= 1)
@@ -407,15 +401,15 @@ public class PaperCardImportController : ControllerBase
             return string.Empty;
         }
 
-        using var cropped = working.Clone(ctx => ctx.Crop(rect));
+        using var cropped = ImageProcessing.Crop(working, rect);
         return await UploadImageAsync(draftId, $"{side}_{index}", cropped, cancellationToken);
     }
 
-    private async Task<string> UploadImageAsync(Guid draftId, string side, Image image, CancellationToken cancellationToken)
+    private async Task<string> UploadImageAsync(Guid draftId, string side, SKBitmap image, CancellationToken cancellationToken)
     {
         var safeFileName = $"temp_papercard_{draftId:N}_{side}.jpg";
         await using var ms = new MemoryStream();
-        await image.SaveAsJpegAsync(ms, cancellationToken);
+        await ms.WriteAsync(ImageProcessing.Encode(image, SKEncodedImageFormat.Jpeg, 75), cancellationToken);
         ms.Position = 0;
         return await _storage.UploadAsync(ms, safeFileName, "image/jpeg");
     }
@@ -442,7 +436,7 @@ public class PaperCardImportController : ControllerBase
         return new ImageRegionDto(x, y, width, height, rotation);
     }
 
-    private static Rectangle ToPixelRectangle(int imageWidth, int imageHeight, ImageRegionDto region)
+    private static SKRectI ToPixelRectangle(int imageWidth, int imageHeight, ImageRegionDto region)
     {
         var x = (int)Math.Round(region.X * imageWidth);
         var y = (int)Math.Round(region.Y * imageHeight);
@@ -454,7 +448,7 @@ public class PaperCardImportController : ControllerBase
         x = Math.Clamp(x, 0, imageWidth - 1);
         y = Math.Clamp(y, 0, imageHeight - 1);
 
-        return new Rectangle(x, y, width, height);
+        return new SKRectI(x, y, x + width, y + height);
     }
 
     private static bool IsSupportedImage(IFormFile file)

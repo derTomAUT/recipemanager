@@ -3,12 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using RecipeManager.Api.Models;
 using RecipeManager.Api.DTOs;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.Formats.Webp;
-using SixLabors.ImageSharp.Processing;
+using SkiaSharp;
 
 namespace RecipeManager.Api.Services;
 
@@ -230,90 +225,60 @@ public class PaperCardVisionService : IPaperCardVisionService
         CancellationToken cancellationToken)
     {
         await using var stream = file.OpenReadStream();
-        using var image = await Image.LoadAsync(stream, cancellationToken);
-        image.Metadata.ExifProfile = null;
+        using var image = await ImageProcessing.DecodeAsync(stream, cancellationToken);
 
         if (forAnthropic)
         {
-            return await PrepareAnthropicImageAsync(image, cancellationToken);
+            return PrepareAnthropicImage(image);
         }
 
-        await using var ms = new MemoryStream();
         var contentType = file.ContentType.ToLowerInvariant();
-        switch (contentType)
+        return contentType switch
         {
-            case "image/png":
-                await image.SaveAsPngAsync(ms, new PngEncoder(), cancellationToken);
-                return (ms.ToArray(), "image/png");
-            case "image/webp":
-                await image.SaveAsWebpAsync(ms, new WebpEncoder(), cancellationToken);
-                return (ms.ToArray(), "image/webp");
-            default:
-                await image.SaveAsJpegAsync(ms, new JpegEncoder { Quality = 92 }, cancellationToken);
-                return (ms.ToArray(), "image/jpeg");
-        }
+            "image/png" => (ImageProcessing.Encode(image, SKEncodedImageFormat.Png, 100), "image/png"),
+            "image/webp" => (ImageProcessing.Encode(image, SKEncodedImageFormat.Webp, 92), "image/webp"),
+            _ => (ImageProcessing.Encode(image, SKEncodedImageFormat.Jpeg, 92), "image/jpeg")
+        };
     }
 
-    private static async Task<(byte[] Bytes, string ContentType)> PrepareAnthropicImageAsync(
-        Image image,
-        CancellationToken cancellationToken)
+    private static (byte[] Bytes, string ContentType) PrepareAnthropicImage(SKBitmap image)
     {
-        using var working = image.CloneAs<SixLabors.ImageSharp.PixelFormats.Rgba32>();
-        DownscaleIfNeeded(working, AnthropicMaxDimension);
+        var working = image.Width > AnthropicMaxDimension || image.Height > AnthropicMaxDimension
+            ? ImageProcessing.ResizeToFit(image, AnthropicMaxDimension, AnthropicMaxDimension)
+            : image.Copy();
 
-        foreach (var quality in new[] { 90, 80, 70, 60, 50, 40 })
+        try
         {
-            var data = await EncodeJpegAsync(working, quality, cancellationToken);
-            if (data.Length <= AnthropicMaxImageBytes)
+            foreach (var quality in new[] { 90, 80, 70, 60, 50, 40 })
             {
-                return (data, "image/jpeg");
+                var data = ImageProcessing.Encode(working, SKEncodedImageFormat.Jpeg, quality);
+                if (data.Length <= AnthropicMaxImageBytes)
+                {
+                    return (data, "image/jpeg");
+                }
             }
-        }
 
-        while (working.Width > 900 && working.Height > 900)
-        {
-            var nextWidth = (int)Math.Round(working.Width * 0.85);
-            var nextHeight = (int)Math.Round(working.Height * 0.85);
-            working.Mutate(ctx => ctx.Resize(new ResizeOptions
+            while (working.Width > 900 && working.Height > 900)
             {
-                Size = new Size(nextWidth, nextHeight),
-                Mode = ResizeMode.Max
-            }));
+                var nextWidth = (int)Math.Round(working.Width * 0.85);
+                var nextHeight = (int)Math.Round(working.Height * 0.85);
+                var resized = ImageProcessing.ResizeToFit(working, nextWidth, nextHeight);
+                working.Dispose();
+                working = resized;
 
-            var data = await EncodeJpegAsync(working, 40, cancellationToken);
-            if (data.Length <= AnthropicMaxImageBytes)
-            {
-                return (data, "image/jpeg");
+                var data = ImageProcessing.Encode(working, SKEncodedImageFormat.Jpeg, 40);
+                if (data.Length <= AnthropicMaxImageBytes)
+                {
+                    return (data, "image/jpeg");
+                }
             }
+
+            return (ImageProcessing.Encode(working, SKEncodedImageFormat.Jpeg, 35), "image/jpeg");
         }
-
-        var finalData = await EncodeJpegAsync(working, 35, cancellationToken);
-        return (finalData, "image/jpeg");
-    }
-
-    private static void DownscaleIfNeeded(Image image, int maxDimension)
-    {
-        if (image.Width <= maxDimension && image.Height <= maxDimension)
+        finally
         {
-            return;
+            working.Dispose();
         }
-
-        image.Mutate(ctx => ctx.Resize(new ResizeOptions
-        {
-            Size = new Size(maxDimension, maxDimension),
-            Mode = ResizeMode.Max
-        }));
-    }
-
-    private static async Task<byte[]> EncodeJpegAsync(Image image, int quality, CancellationToken cancellationToken)
-    {
-        await using var ms = new MemoryStream();
-        await image.SaveAsJpegAsync(ms, new JpegEncoder
-        {
-            Quality = quality,
-            Interleaved = true
-        }, cancellationToken);
-        return ms.ToArray();
     }
 
     private static string BuildPrompt()

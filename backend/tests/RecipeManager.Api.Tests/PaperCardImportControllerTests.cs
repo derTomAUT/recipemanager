@@ -17,8 +17,7 @@ using RecipeManager.Api.DTOs;
 using RecipeManager.Api.Infrastructure.Storage;
 using RecipeManager.Api.Models;
 using RecipeManager.Api.Services;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
 using Xunit;
 
 public class PaperCardImportControllerTests
@@ -336,10 +335,9 @@ public class PaperCardImportControllerTests
             };
         }
 
-        using var image = new Image<Rgba32>(400, 600, new Rgba32(240, 240, 240));
-        using var generated = new MemoryStream();
-        image.SaveAsPng(generated);
-        var bytes = generated.ToArray();
+        using var image = new SKBitmap(400, 600);
+        image.Erase(new SKColor(240, 240, 240));
+        var bytes = RecipeManager.Api.Services.ImageProcessing.Encode(image, SKEncodedImageFormat.Png, 100);
         var stream = new MemoryStream(bytes);
         return new FormFile(stream, 0, bytes.Length, "file", fileName)
         {
